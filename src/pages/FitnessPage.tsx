@@ -22,9 +22,15 @@ import {
   YAxis,
 } from 'recharts'
 import { useAuth } from '../contexts/AuthContext'
-import { requireSupabase } from '../lib/supabase'
 import { formatDateKey, getLastNDaysKeys, getTodayKey, shiftDateKey } from '../lib/date'
-import { fetchFitnessData } from '../lib/queries'
+import {
+  addExerciseWithSets,
+  cloneWorkoutTemplate,
+  createWorkout,
+  deleteFitnessItem,
+  fetchFitnessData,
+  upsertBodyMetric,
+} from '../lib/queries'
 import { CHART_AXIS_TICK, CHART_GRID_COLOR, CHART_TOOLTIP_STYLE } from '../lib/charts'
 import { GlassCard } from '../components/ui/GlassCard'
 import { Button } from '../components/ui/Button'
@@ -124,16 +130,13 @@ export function FitnessPage() {
   const onCreateWorkout = async (values: z.infer<typeof workoutSchema>) => {
     if (!user) return
     try {
-      const db = requireSupabase()
-      const { error: err } = await db.from('workouts').insert({
-        user_id: user.id,
+      await createWorkout(user.id, {
         name: values.name,
         workout_date: values.workout_date,
         duration_minutes: values.duration_minutes,
         notes: values.notes?.trim() || null,
         is_template: Boolean(values.is_template),
       })
-      if (err) throw new Error(err.message)
       toast.success(values.is_template ? 'Routine template created' : 'Workout logged — add exercises below')
       setWorkoutModal(false)
       workoutForm.reset({ name: '', workout_date: todayKey, duration_minutes: 60, notes: '', is_template: false })
@@ -146,47 +149,7 @@ export function FitnessPage() {
   const startFromTemplate = async (template: WorkoutWithDetails) => {
     if (!user) return
     try {
-      const db = requireSupabase()
-      const { data: created, error: wErr } = await db
-        .from('workouts')
-        .insert({
-          user_id: user.id,
-          name: template.name,
-          workout_date: todayKey,
-          duration_minutes: template.duration_minutes,
-          notes: template.notes,
-          is_template: false,
-        })
-        .select()
-        .single()
-      if (wErr) throw new Error(wErr.message)
-
-      for (const ex of template.exercises) {
-        const { data: exCreated, error: eErr } = await db
-          .from('exercises')
-          .insert({
-            user_id: user.id,
-            workout_id: created.id,
-            name: ex.name,
-            muscle_group: ex.muscle_group,
-            sort_order: ex.sort_order,
-          })
-          .select()
-          .single()
-        if (eErr) throw new Error(eErr.message)
-        if (ex.sets.length > 0) {
-          await db.from('workout_sets').insert(
-            ex.sets.map((s) => ({
-              user_id: user.id,
-              exercise_id: exCreated.id,
-              set_number: s.set_number,
-              reps: s.reps,
-              weight_kg: s.weight_kg,
-              completed: true,
-            })),
-          )
-        }
-      }
+      await cloneWorkoutTemplate(user.id, template, todayKey)
       toast.success(`Started "${template.name}" for today`)
       await loadData()
     } catch (err) {
@@ -216,31 +179,12 @@ export function FitnessPage() {
 
     setSavingExercise(true)
     try {
-      const db = requireSupabase()
-      const { data: exData, error: exErr } = await db
-        .from('exercises')
-        .insert({
-          user_id: user.id,
-          workout_id: exerciseTargetWorkout.id,
-          name: exerciseName.trim(),
-          muscle_group: muscleGroup,
-          sort_order: exerciseTargetWorkout.exercises.length,
-        })
-        .select()
-        .single()
-      if (exErr) throw new Error(exErr.message)
-
-      const { error: setErr } = await db.from('workout_sets').insert(
-        validSets.map((s) => ({
-          user_id: user.id,
-          exercise_id: exData.id,
-          set_number: s.set_number,
-          reps: s.reps,
-          weight_kg: s.weight_kg,
-          completed: true,
-        })),
-      )
-      if (setErr) throw new Error(setErr.message)
+      await addExerciseWithSets(user.id, exerciseTargetWorkout.id, {
+        name: exerciseName.trim(),
+        muscle_group: muscleGroup,
+        sort_order: exerciseTargetWorkout.exercises.length,
+        sets: validSets,
+      })
 
       toast.success(`Saved ${exerciseName.trim()} (${validSets.length} sets)`)
       setExerciseTargetWorkout(null)
@@ -260,17 +204,11 @@ export function FitnessPage() {
   const onSaveBodyMetric = async (values: z.infer<typeof metricSchema>) => {
     if (!user) return
     try {
-      const db = requireSupabase()
-      const { error: err } = await db.from('body_metrics').upsert(
-        {
-          user_id: user.id,
-          metric_date: values.metric_date,
-          weight_kg: values.weight_kg,
-          notes: values.notes?.trim() || null,
-        },
-        { onConflict: 'user_id,metric_date' },
-      )
-      if (err) throw new Error(err.message)
+      await upsertBodyMetric(user.id, {
+        metric_date: values.metric_date,
+        weight_kg: values.weight_kg,
+        notes: values.notes?.trim() || null,
+      })
       toast.success(`Logged ${values.weight_kg} kg`)
       setMetricModal(false)
       await loadData()
@@ -283,15 +221,7 @@ export function FitnessPage() {
     if (!user || !deleteTarget) return
     setDeleteLoading(true)
     try {
-      const db = requireSupabase()
-      const table =
-        deleteTarget.type === 'workout'
-          ? 'workouts'
-          : deleteTarget.type === 'exercise'
-            ? 'exercises'
-            : 'body_metrics'
-      const { error: err } = await db.from(table).delete().eq('id', deleteTarget.id).eq('user_id', user.id)
-      if (err) throw new Error(err.message)
+      await deleteFitnessItem(user.id, deleteTarget.type, deleteTarget.id)
       toast.success('Removed successfully')
       setDeleteTarget(null)
       await loadData()

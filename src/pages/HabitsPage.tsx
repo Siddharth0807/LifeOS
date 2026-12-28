@@ -13,14 +13,20 @@ import {
   Trophy,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { requireSupabase } from '../lib/supabase'
 import {
   calculateHabitStreaks,
   formatDateKey,
   getLastNDaysKeys,
   getTodayKey,
 } from '../lib/date'
-import { fetchHabitData, toggleHabitLog } from '../lib/queries'
+import {
+  createHabit,
+  createManyHabits,
+  deleteHabit,
+  fetchHabitData,
+  toggleHabitLog,
+  updateHabit,
+} from '../lib/queries'
 import { SUBJECT_COLORS } from '../lib/charts'
 import { GlassCard } from '../components/ui/GlassCard'
 import { Button } from '../components/ui/Button'
@@ -128,7 +134,6 @@ export function HabitsPage() {
   const onSubmit = async (values: HabitFormValues) => {
     if (!user) return
     try {
-      const db = requireSupabase()
       const payload = {
         name: values.name,
         description: values.description?.trim() || null,
@@ -136,16 +141,10 @@ export function HabitsPage() {
         color: values.color,
       }
       if (editing) {
-        const { error: err } = await db
-          .from('habits')
-          .update(payload)
-          .eq('id', editing.id)
-          .eq('user_id', user.id)
-        if (err) throw new Error(err.message)
+        await updateHabit(user.id, editing.id, payload)
         toast.success('Habit updated')
       } else {
-        const { error: err } = await db.from('habits').insert({ ...payload, user_id: user.id })
-        if (err) throw new Error(err.message)
+        await createHabit(user.id, payload)
         toast.success('Habit created')
       }
       setModalOpen(false)
@@ -159,17 +158,13 @@ export function HabitsPage() {
     if (!user) return
     setSeeding(true)
     try {
-      const db = requireSupabase()
       const existingNames = new Set(habits.map((h) => h.name.toLowerCase()))
-      const toInsert = STARTER_HABITS.filter((h) => !existingNames.has(h.name.toLowerCase())).map(
-        (h) => ({ ...h, user_id: user.id }),
-      )
+      const toInsert = STARTER_HABITS.filter((h) => !existingNames.has(h.name.toLowerCase()))
       if (toInsert.length === 0) {
         toast.info('All starter habits already exist')
         return
       }
-      const { error: err } = await db.from('habits').insert(toInsert)
-      if (err) throw new Error(err.message)
+      await createManyHabits(user.id, toInsert)
       toast.success(`Added ${toInsert.length} starter habits`)
       await loadData()
     } catch (err) {
@@ -193,13 +188,7 @@ export function HabitsPage() {
     if (!user || !deleting) return
     setDeleteLoading(true)
     try {
-      const db = requireSupabase()
-      const { error: err } = await db
-        .from('habits')
-        .delete()
-        .eq('id', deleting.id)
-        .eq('user_id', user.id)
-      if (err) throw new Error(err.message)
+      await deleteHabit(user.id, deleting.id)
       toast.success('Habit deleted')
       setDeleting(null)
       await loadData()

@@ -2,22 +2,42 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Session, User } from '@supabase/supabase-js'
 import { isSupabaseConfigured, requireSupabase, supabase } from '../lib/supabase'
 import { DEFAULT_TIMEZONE } from '../lib/date'
+import {
+  GUEST_USER_ID,
+  getGuestModeFlag,
+  readGuestDb,
+  resetGuestDb,
+  setGuestModeFlag,
+} from '../lib/guestStore'
 import type { Profile } from '../types/database'
 
+export interface AppUser {
+  id: string
+  email?: string
+}
+
 interface AuthContextValue {
-  user: User | null
+  user: AppUser | null
   session: Session | null
   profile: Profile | null
   loading: boolean
   configured: boolean
+  isGuest: boolean
   timezone: string
   refreshProfile: () => Promise<void>
+  enterGuestMode: () => void
+  resetGuestData: () => void
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (email: string, password: string, fullName: string) => Promise<{ error: string | null; needsConfirmation: boolean }>
   signOut: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+
+const GUEST_USER: AppUser = {
+  id: GUEST_USER_ID,
+  email: 'Local browser session',
+}
 
 function mapAuthError(message: string): string {
   const lower = message.toLowerCase()
@@ -41,11 +61,25 @@ function mapAuthError(message: string): string {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<AppUser | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [isGuest, setIsGuest] = useState(false)
   const [loading, setLoading] = useState(true)
 
+  const activateGuestSession = useCallback(() => {
+    setGuestModeFlag(true)
+    setSession(null)
+    setUser(GUEST_USER)
+    setProfile(readGuestDb().profile)
+    setIsGuest(true)
+    setLoading(false)
+  }, [])
+
   const fetchProfile = useCallback(async (userId: string) => {
+    if (userId === GUEST_USER_ID) {
+      setProfile(readGuestDb().profile)
+      return
+    }
     if (!supabase) return
     const { data, error } = await supabase
       .from('profiles')
@@ -60,7 +94,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data) {
       setProfile(data as Profile)
     } else {
-      // Fallback creation if profile trigger was skipped
       const fallback = {
         id: userId,
         timezone: DEFAULT_TIMEZONE,
@@ -74,7 +107,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
-      setLoading(false)
+      if (getGuestModeFlag()) {
+        activateGuestSession()
+      } else {
+        setLoading(false)
+      }
       return
     }
 
@@ -85,22 +122,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) {
         console.error('Auth session error:', error.message)
       }
-      setSession(data.session)
-      setUser(data.session?.user ?? null)
       if (data.session?.user) {
+        setGuestModeFlag(false)
+        setIsGuest(false)
+        setSession(data.session)
+        setUser(data.session.user as User)
         void fetchProfile(data.session.user.id)
+      } else if (getGuestModeFlag()) {
+        activateGuestSession()
+        return
       }
       setLoading(false)
     })
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return
-      setSession(nextSession)
-      setUser(nextSession?.user ?? null)
       if (nextSession?.user) {
+        setGuestModeFlag(false)
+        setIsGuest(false)
+        setSession(nextSession)
+        setUser(nextSession.user)
         void fetchProfile(nextSession.user.id)
-      } else {
+      } else if (!getGuestModeFlag()) {
+        setSession(null)
+        setUser(null)
         setProfile(null)
+        setIsGuest(false)
       }
       setLoading(false)
     })
@@ -109,19 +156,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false
       listener.subscription.unsubscribe()
     }
-  }, [fetchProfile])
+  }, [fetchProfile, activateGuestSession])
 
   const refreshProfile = useCallback(async () => {
-    if (user) {
+    if (isGuest) {
+      setProfile(readGuestDb().profile)
+    } else if (user) {
       await fetchProfile(user.id)
     }
-  }, [user, fetchProfile])
+  }, [user, isGuest, fetchProfile])
+
+  const enterGuestMode = useCallback(() => {
+    activateGuestSession()
+  }, [activateGuestSession])
+
+  const resetGuestData = useCallback(() => {
+    const empty = resetGuestDb()
+    setProfile(empty.profile)
+  }, [])
 
   const signIn = useCallback(async (email: string, password: string) => {
     try {
       const client = requireSupabase()
       const { error } = await client.auth.signInWithPassword({ email: email.trim(), password })
       if (error) return { error: mapAuthError(error.message) }
+      setGuestModeFlag(false)
+      setIsGuest(false)
       return { error: null }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'Sign in failed.' }
@@ -143,6 +203,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       if (error) return { error: mapAuthError(error.message), needsConfirmation: false }
       const needsConfirmation = Boolean(data.user && !data.session)
+      if (!needsConfirmation) {
+        setGuestModeFlag(false)
+        setIsGuest(false)
+      }
       return { error: null, needsConfirmation }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'Registration failed.', needsConfirmation: false }
@@ -150,12 +214,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
-    if (!supabase) return
-    await supabase.auth.signOut()
+    if (isGuest) {
+      setGuestModeFlag(false)
+      setIsGuest(false)
+      setProfile(null)
+      setSession(null)
+      setUser(null)
+      return
+    }
+    if (supabase) {
+      await supabase.auth.signOut()
+    }
+    setGuestModeFlag(false)
+    setIsGuest(false)
     setProfile(null)
     setSession(null)
     setUser(null)
-  }, [])
+  }, [isGuest])
 
   const timezone = profile?.timezone || DEFAULT_TIMEZONE
 
@@ -167,8 +242,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         loading,
         configured: isSupabaseConfigured,
+        isGuest,
         timezone,
         refreshProfile,
+        enterGuestMode,
+        resetGuestData,
         signIn,
         signUp,
         signOut,

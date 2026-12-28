@@ -14,9 +14,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { requireSupabase } from '../lib/supabase'
 import { formatDateKey, getTodayKey, isOverdueDate } from '../lib/date'
-import { fetchTasks, toggleTaskComplete } from '../lib/queries'
+import { createTask, deleteTask, fetchTasks, toggleTaskComplete, updateTask } from '../lib/queries'
 import { GlassCard } from '../components/ui/GlassCard'
 import { Button } from '../components/ui/Button'
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls'
@@ -124,7 +123,6 @@ export function PlannerPage() {
   const onSubmit = async (values: TaskFormValues) => {
     if (!user) return
     try {
-      const db = requireSupabase()
       const payload = {
         title: values.title,
         description: values.description?.trim() || null,
@@ -135,18 +133,10 @@ export function PlannerPage() {
         recurrence_rule: values.recurrence_rule,
       }
       if (editing) {
-        const { error: err } = await db
-          .from('tasks')
-          .update(payload)
-          .eq('id', editing.id)
-          .eq('user_id', user.id)
-        if (err) throw new Error(err.message)
+        await updateTask(user.id, editing.id, payload)
         toast.success('Task updated')
       } else {
-        const { error: err } = await db
-          .from('tasks')
-          .insert({ ...payload, user_id: user.id, status: 'pending' })
-        if (err) throw new Error(err.message)
+        await createTask(user.id, payload)
         toast.success('Task created')
       }
       setModalOpen(false)
@@ -176,13 +166,7 @@ export function PlannerPage() {
     if (!user || !deleting) return
     setDeleteLoading(true)
     try {
-      const db = requireSupabase()
-      const { error: err } = await db
-        .from('tasks')
-        .delete()
-        .eq('id', deleting.id)
-        .eq('user_id', user.id)
-      if (err) throw new Error(err.message)
+      await deleteTask(user.id, deleting.id)
       toast.success('Task deleted')
       setDeleting(null)
       await loadData()

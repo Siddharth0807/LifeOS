@@ -1,15 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { CheckCircle2, Database, LogOut, Save, User } from 'lucide-react'
+import { CheckCircle2, Database, LogOut, RotateCcw, Save, User } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { requireSupabase } from '../lib/supabase'
+import { updateProfile } from '../lib/queries'
 import { DEFAULT_TIMEZONE } from '../lib/date'
 import { GlassCard } from '../components/ui/GlassCard'
 import { Button } from '../components/ui/Button'
 import { Field, Input, Select, Textarea } from '../components/ui/FormControls'
+import { ConfirmDialog } from '../components/ui/Modal'
 import { Badge, PageHeader } from '../components/ui/Feedback'
 import { useToast } from '../components/ui/Toast'
 import { SupabaseConfigNotice } from '../components/SupabaseConfigNotice'
@@ -36,9 +37,10 @@ const TIMEZONES = [
 ]
 
 export function SettingsPage() {
-  const { user, profile, configured, refreshProfile, signOut } = useAuth()
+  const { user, profile, configured, isGuest, refreshProfile, resetGuestData, signOut } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
+  const [confirmReset, setConfirmReset] = useState(false)
 
   const {
     register,
@@ -69,18 +71,15 @@ export function SettingsPage() {
   const onSubmit = async (values: SettingsValues) => {
     if (!user) return
     try {
-      const db = requireSupabase()
-      const { error } = await db.from('profiles').upsert({
-        id: user.id,
+      await updateProfile(user.id, {
         full_name: values.full_name,
         timezone: values.timezone,
         daily_study_target_minutes: values.daily_study_target_minutes,
         weekly_workout_target: values.weekly_workout_target,
         bio: values.bio?.trim() || null,
       })
-      if (error) throw new Error(error.message)
       await refreshProfile()
-      toast.success('Settings saved')
+      toast.success(isGuest ? 'Guest preferences saved locally' : 'Settings saved')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save settings')
     }
@@ -91,6 +90,12 @@ export function SettingsPage() {
     navigate('/login')
   }
 
+  const handleResetGuest = () => {
+    resetGuestData()
+    setConfirmReset(false)
+    toast.success('All local guest data cleared')
+  }
+
   return (
     <div className="space-y-6 max-w-3xl">
       <PageHeader
@@ -98,7 +103,7 @@ export function SettingsPage() {
         subtitle="Manage your profile, timezone, daily targets, and account security."
       />
 
-      {!configured && <SupabaseConfigNotice />}
+      {!configured && !isGuest && <SupabaseConfigNotice />}
 
       <GlassCard className="space-y-5">
         <div className="flex items-center gap-3 pb-4 border-b border-white/8">
@@ -107,7 +112,9 @@ export function SettingsPage() {
           </div>
           <div>
             <h2 className="text-sm font-semibold text-white">Profile & Goals</h2>
-            <p className="text-xs text-slate-400">{user?.email}</p>
+            <p className="text-xs text-slate-400">
+              {isGuest ? 'Guest Mode • Saved locally in this browser' : user?.email}
+            </p>
           </div>
         </div>
 
@@ -161,7 +168,7 @@ export function SettingsPage() {
           </Field>
 
           <div className="flex justify-end pt-2">
-            <Button type="submit" loading={isSubmitting} disabled={!configured}>
+            <Button type="submit" loading={isSubmitting} disabled={!configured && !isGuest}>
               <Save className="h-4 w-4" />
               Save Preferences
             </Button>
@@ -176,27 +183,59 @@ export function SettingsPage() {
               <Database className="h-5 w-5 text-emerald-400" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Database Connection</h2>
-              <p className="text-xs text-slate-400">PostgreSQL with Row Level Security enforced</p>
+              <h2 className="text-sm font-semibold text-white">Storage Mode</h2>
+              <p className="text-xs text-slate-400">
+                {isGuest
+                  ? 'Local browser storage (not synced across devices)'
+                  : 'PostgreSQL with Row Level Security enforced'}
+              </p>
             </div>
           </div>
-          <Badge tone={configured ? 'emerald' : 'amber'}>
-            {configured && <CheckCircle2 className="h-3 w-3" />}
-            {configured ? 'Connected' : 'Not Configured'}
+          <Badge tone={isGuest ? 'blue' : configured ? 'emerald' : 'amber'}>
+            {!isGuest && configured && <CheckCircle2 className="h-3 w-3" />}
+            {isGuest ? 'Guest (Local)' : configured ? 'Connected' : 'Not Configured'}
           </Badge>
         </div>
+
+        {isGuest && (
+          <div className="pt-3 border-t border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-slate-200">Reset Guest Data</p>
+              <p className="text-xs text-slate-400">
+                Clear all tasks, habits, workouts, and study logs stored in this browser.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setConfirmReset(true)}>
+              <RotateCcw className="h-4 w-4" />
+              Reset Data
+            </Button>
+          </div>
+        )}
 
         <div className="pt-3 border-t border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <p className="text-sm font-medium text-slate-200">Session</p>
-            <p className="text-xs text-slate-400">Sign out of LifeOS on this device.</p>
+            <p className="text-xs text-slate-400">
+              {isGuest
+                ? 'Return to sign in or create a cloud-synced account.'
+                : 'Sign out of LifeOS on this device.'}
+            </p>
           </div>
           <Button variant="danger" size="sm" onClick={handleLogout}>
             <LogOut className="h-4 w-4" />
-            Sign Out
+            {isGuest ? 'Exit Guest Mode' : 'Sign Out'}
           </Button>
         </div>
       </GlassCard>
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="Reset all local guest data?"
+        description="This will permanently clear all study sessions, subjects, workouts, habits, tasks, and preferences stored in this browser."
+        confirmLabel="Reset Everything"
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={handleResetGuest}
+      />
     </div>
   )
 }

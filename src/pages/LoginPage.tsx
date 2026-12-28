@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ShieldCheck, UserRound } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { BrandLogo } from '../components/AppLayout'
 import { SupabaseConfigNotice } from '../components/SupabaseConfigNotice'
@@ -20,7 +20,7 @@ const loginSchema = z.object({
 type LoginValues = z.infer<typeof loginSchema>
 
 export function LoginPage() {
-  const { user, signIn, configured } = useAuth()
+  const { user, signIn, enterGuestMode, configured } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [serverError, setServerError] = useState<string | null>(null)
@@ -49,12 +49,17 @@ export function LoginPage() {
     navigate(from, { replace: true })
   }
 
+  const handleGuest = () => {
+    enterGuestMode()
+    navigate('/dashboard', { replace: true })
+  }
+
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md space-y-6 animate-fade-in">
-        <div className="flex flex-col items-center text-center gap-3">
+    <div className="min-h-screen flex items-center justify-center p-4 sm:py-6">
+      <div className="w-full max-w-md space-y-5 animate-fade-in">
+        <div className="flex flex-col items-center text-center gap-2.5">
           <BrandLogo />
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <h1 className="text-xl font-semibold text-white tracking-tight">Welcome back</h1>
             <p className="text-sm text-slate-400">Sign in to access your unified personal system.</p>
           </div>
@@ -62,7 +67,7 @@ export function LoginPage() {
 
         {!configured && <SupabaseConfigNotice compact />}
 
-        <GlassCard padding="lg" className="space-y-5">
+        <GlassCard padding="lg" className="space-y-4">
           {serverError && <ErrorBanner message={serverError} />}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -91,6 +96,27 @@ export function LoginPage() {
               <ArrowRight className="h-4 w-4" />
             </Button>
           </form>
+
+          <div className="relative py-1">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-white/10" />
+            </div>
+            <div className="relative flex justify-center">
+              <span className="bg-[#0b132b] px-3 text-[11px] text-slate-500 uppercase tracking-wider">
+                or
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Button type="button" variant="secondary" className="w-full" size="lg" onClick={handleGuest}>
+              <UserRound className="h-4 w-4 text-sky-400" />
+              Continue as Guest
+            </Button>
+            <p className="text-center text-[11px] text-slate-500">
+              No account needed • Saved locally in this browser
+            </p>
+          </div>
 
           <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500 pt-1">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400/80" />

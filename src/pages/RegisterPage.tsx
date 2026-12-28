@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ArrowRight, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, UserRound } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { BrandLogo } from '../components/AppLayout'
 import { SupabaseConfigNotice } from '../components/SupabaseConfigNotice'
@@ -27,7 +27,7 @@ const registerSchema = z
 type RegisterValues = z.infer<typeof registerSchema>
 
 export function RegisterPage() {
-  const { user, signUp, configured } = useAuth()
+  const { user, signUp, enterGuestMode, configured } = useAuth()
   const navigate = useNavigate()
   const [serverError, setServerError] = useState<string | null>(null)
   const [confirmationSent, setConfirmationSent] = useState(false)
@@ -58,6 +58,11 @@ export function RegisterPage() {
     }
   }
 
+  const handleGuest = () => {
+    enterGuestMode()
+    navigate('/dashboard', { replace: true })
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4 sm:py-6">
       <div className="w-full max-w-md space-y-4 animate-fade-in">
@@ -71,7 +76,7 @@ export function RegisterPage() {
 
         {!configured && <SupabaseConfigNotice compact />}
 
-        <GlassCard padding="md" className="space-y-4">
+        <GlassCard padding="md" className="space-y-3.5">
           {confirmationSent ? (
             <div className="text-center py-4 space-y-3">
               <div className="h-12 w-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center mx-auto">
@@ -90,7 +95,7 @@ export function RegisterPage() {
             <>
               {serverError && <ErrorBanner message={serverError} />}
 
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5" noValidate>
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-3" noValidate>
                 <Field label="Full name" htmlFor="reg-name" error={errors.fullName?.message}>
                   <Input
                     id="reg-name"
@@ -142,6 +147,22 @@ export function RegisterPage() {
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </form>
+
+              <div className="relative py-0.5">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-white/10" />
+                </div>
+                <div className="relative flex justify-center">
+                  <span className="bg-[#0b132b] px-3 text-[11px] text-slate-500 uppercase tracking-wider">
+                    or
+                  </span>
+                </div>
+              </div>
+
+              <Button type="button" variant="secondary" className="w-full" onClick={handleGuest}>
+                <UserRound className="h-4 w-4 text-sky-400" />
+                Continue as Guest
+              </Button>
             </>
           )}
         </GlassCard>

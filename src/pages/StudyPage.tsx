@@ -25,7 +25,6 @@ import {
   YAxis,
 } from 'recharts'
 import { useAuth } from '../contexts/AuthContext'
-import { requireSupabase } from '../lib/supabase'
 import {
   formatDateKey,
   formatElapsed,
@@ -34,7 +33,15 @@ import {
   getTodayKey,
   isoToDateKey,
 } from '../lib/date'
-import { fetchStudyData } from '../lib/queries'
+import {
+  createManualStudySession,
+  createSubject,
+  deleteStudyItem,
+  fetchStudyData,
+  startStudySession,
+  stopStudySession,
+  updateProfile,
+} from '../lib/queries'
 import {
   CHART_AXIS_TICK,
   CHART_GRID_COLOR,
@@ -187,24 +194,14 @@ export function StudyPage() {
     if (!user) return
     setTimerBusy(true)
     try {
-      const db = requireSupabase()
       const startedAt = new Date().toISOString()
       const sessionDate = isoToDateKey(startedAt, timezone)
-      const { data, error: err } = await db
-        .from('study_sessions')
-        .insert({
-          user_id: user.id,
-          subject_id: timerSubjectId || null,
-          session_date: sessionDate,
-          started_at: startedAt,
-          duration_minutes: 0,
-          notes: timerNotes.trim() || null,
-          is_active: true,
-        })
-        .select()
-        .single()
-
-      if (err) throw new Error(err.message)
+      const data = await startStudySession(user.id, {
+        subject_id: timerSubjectId || null,
+        session_date: sessionDate,
+        started_at: startedAt,
+        notes: timerNotes.trim() || null,
+      })
       syncStoredTimer({
         sessionId: data.id,
         subjectId: data.subject_id,
@@ -223,25 +220,17 @@ export function StudyPage() {
     if (!user || !activeSession) return
     setTimerBusy(true)
     try {
-      const db = requireSupabase()
       const endedAt = new Date().toISOString()
       const durationMinutes = Math.max(
         1,
         Math.round((Date.parse(endedAt) - Date.parse(activeSession.startedAt)) / 60000),
       )
-      const { error: err } = await db
-        .from('study_sessions')
-        .update({
-          ended_at: endedAt,
-          duration_minutes: durationMinutes,
-          notes: timerNotes.trim() || null,
-          subject_id: timerSubjectId || null,
-          is_active: false,
-        })
-        .eq('id', activeSession.sessionId)
-        .eq('user_id', user.id)
-
-      if (err) throw new Error(err.message)
+      await stopStudySession(user.id, activeSession.sessionId, {
+        ended_at: endedAt,
+        duration_minutes: durationMinutes,
+        notes: timerNotes.trim() || null,
+        subject_id: timerSubjectId || null,
+      })
       syncStoredTimer(null)
       setTimerNotes('')
       toast.success(`Saved ${formatMinutes(durationMinutes)} study session`)
@@ -256,14 +245,11 @@ export function StudyPage() {
   const onCreateSubject = async (values: SubjectFormValues) => {
     if (!user) return
     try {
-      const db = requireSupabase()
-      const { error: err } = await db.from('subjects').insert({
-        user_id: user.id,
+      await createSubject(user.id, {
         name: values.name,
         color: values.color,
         target_hours_weekly: values.target_hours_weekly,
       })
-      if (err) throw new Error(err.message)
       toast.success(`Added subject "${values.name}"`)
       setSubjectModal(false)
       subjectForm.reset({ name: '', color: SUBJECT_COLORS[0], target_hours_weekly: 5 })
@@ -276,16 +262,12 @@ export function StudyPage() {
   const onCreateManual = async (values: ManualSessionValues) => {
     if (!user) return
     try {
-      const db = requireSupabase()
-      const { error: err } = await db.from('study_sessions').insert({
-        user_id: user.id,
+      await createManualStudySession(user.id, {
         subject_id: values.subject_id || null,
         session_date: values.session_date,
         duration_minutes: values.duration_minutes,
         notes: values.notes?.trim() || null,
-        is_active: false,
       })
-      if (err) throw new Error(err.message)
       toast.success(`Logged ${formatMinutes(values.duration_minutes)} study session`)
       setManualModal(false)
       manualForm.reset({ subject_id: '', session_date: todayKey, duration_minutes: 45, notes: '' })
@@ -303,12 +285,7 @@ export function StudyPage() {
       return
     }
     try {
-      const db = requireSupabase()
-      const { error: err } = await db
-        .from('profiles')
-        .update({ daily_study_target_minutes: Math.round(mins) })
-        .eq('id', user.id)
-      if (err) throw new Error(err.message)
+      await updateProfile(user.id, { daily_study_target_minutes: Math.round(mins) })
       await refreshProfile()
       setTargetModal(false)
       toast.success('Daily study target updated')
@@ -321,14 +298,7 @@ export function StudyPage() {
     if (!user || !confirmDelete) return
     setDeleteLoading(true)
     try {
-      const db = requireSupabase()
-      const table = confirmDelete.type === 'subject' ? 'subjects' : 'study_sessions'
-      const { error: err } = await db
-        .from(table)
-        .delete()
-        .eq('id', confirmDelete.id)
-        .eq('user_id', user.id)
-      if (err) throw new Error(err.message)
+      await deleteStudyItem(user.id, confirmDelete.type, confirmDelete.id)
       toast.success(`${confirmDelete.type === 'subject' ? 'Subject' : 'Session'} deleted`)
       setConfirmDelete(null)
       await loadData()

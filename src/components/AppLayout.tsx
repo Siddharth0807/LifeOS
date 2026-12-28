@@ -55,11 +55,11 @@ export function BrandLogo() {
 }
 
 export function AppLayout() {
-  const { user, profile, signOut, timezone } = useAuth()
+  const { user, profile, isGuest, signOut, timezone } = useAuth()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  const displayName = profile?.full_name || user?.email?.split('@')[0] || 'User'
+  const displayName = profile?.full_name || user?.email?.split('@')[0] || (isGuest ? 'Guest User' : 'User')
   const initials = displayName
     .split(/\s+/)
     .map((p) => p[0])
@@ -116,7 +116,9 @@ export function AppLayout() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-medium text-slate-100 truncate">{displayName}</p>
-              <p className="text-[11px] text-slate-500 truncate">{timezone}</p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {isGuest ? 'Guest • Local storage' : timezone}
+              </p>
             </div>
           </div>
           <button
@@ -125,7 +127,7 @@ export function AppLayout() {
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition-colors cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
-            Sign out
+            {isGuest ? 'Exit Guest Mode' : 'Sign out'}
           </button>
         </div>
       </aside>
@@ -190,7 +192,7 @@ export function AppLayout() {
               className="mt-4 flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-rose-300 bg-rose-500/10 border border-rose-500/20 cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
-              Sign out
+              {isGuest ? 'Exit Guest Mode' : 'Sign out'}
             </button>
           </aside>
         </div>
@@ -198,6 +200,21 @@ export function AppLayout() {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 max-w-[1440px] w-full mx-auto pb-20 lg:pb-10">
+        {isGuest && (
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl bg-sky-500/10 border border-sky-400/25 text-xs text-sky-100">
+            <span>
+              <strong className="font-semibold text-sky-300">Guest Mode:</strong> Your data is saved
+              locally in this browser only — sign in anytime for Supabase cloud sync.
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="self-start sm:self-center font-medium text-sky-300 hover:text-white underline underline-offset-4 cursor-pointer shrink-0"
+            >
+              Sign in / Create account
+            </button>
+          </div>
+        )}
         <div className="animate-fade-in">
           <Outlet />
         </div>

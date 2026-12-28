@@ -22,7 +22,7 @@ import {
 } from 'recharts'
 import { useAuth } from '../contexts/AuthContext'
 import { formatDateKey, formatMinutes, getLastNDaysKeys, getTodayKey, shiftDateKey } from '../lib/date'
-import { requireSupabase } from '../lib/supabase'
+import { fetchInsightsBundle } from '../lib/queries'
 import { CHART_AXIS_TICK, CHART_GRID_COLOR, CHART_TOOLTIP_STYLE } from '../lib/charts'
 import { GlassCard } from '../components/ui/GlassCard'
 import {
@@ -51,22 +51,12 @@ export function InsightsPage() {
     setLoading(true)
     setError(null)
     try {
-      const db = requireSupabase()
-      const [sRes, hRes, lRes, tRes, wRes] = await Promise.all([
-        db.from('study_sessions').select('*').eq('user_id', user.id).eq('is_active', false),
-        db.from('habits').select('*').eq('user_id', user.id),
-        db.from('habit_logs').select('*').eq('user_id', user.id),
-        db.from('tasks').select('*').eq('user_id', user.id),
-        db.from('workouts').select('*').eq('user_id', user.id).eq('is_template', false),
-      ])
-      const firstErr = sRes.error || hRes.error || lRes.error || tRes.error || wRes.error
-      if (firstErr) throw new Error(firstErr.message)
-
-      setSessions((sRes.data ?? []) as StudySession[])
-      setHabits((hRes.data ?? []) as Habit[])
-      setHabitLogs((lRes.data ?? []) as HabitLog[])
-      setTasks((tRes.data ?? []) as Task[])
-      setWorkouts((wRes.data ?? []) as Workout[])
+      const data = await fetchInsightsBundle(user.id)
+      setSessions(data.sessions)
+      setHabits(data.habits)
+      setHabitLogs(data.habitLogs)
+      setTasks(data.tasks)
+      setWorkouts(data.workouts)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load analytics.')
     } finally {
